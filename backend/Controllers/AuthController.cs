@@ -118,8 +118,26 @@ namespace FrontlineInventory.API.Controllers
                 return Unauthorized(new { error = "Invalid credentials" });
             }
 
-            // VERIFY PASSWORD WITH BCRYPT
-            if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+            // VERIFY PASSWORD - support both BCrypt hash and plain text (legacy)
+            bool passwordValid = false;
+            if (user.PasswordHash.StartsWith("$2"))
+            {
+                // BCrypt hash
+                passwordValid = BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash);
+            }
+            else
+            {
+                // Plain text (legacy seed data) - auto-upgrade to BCrypt after login
+                passwordValid = user.PasswordHash == request.Password;
+                if (passwordValid)
+                {
+                    user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password);
+                    user.UpdatedAt = DateTime.UtcNow;
+                    await _context.SaveChangesAsync();
+                }
+            }
+
+            if (!passwordValid)
             {
                 return Unauthorized(new { error = "Invalid credentials" });
             }
